@@ -20,7 +20,8 @@ The card refreshes about every 30 seconds.
 
 ### Buttons
 
-- **Join Game** sends you a private reply with the game's Steam join command, a `steam://rungame/...` link. Copy it, then paste it into your browser's address bar or press **Win+R** and paste it there. Steam opens Battlezone II and connects you. Discord buttons can't open `steam://` links directly, which is why it's a copy-paste step.
+- **Join Game** opens the game's join page on vsr.bz. Your browser asks to open Steam. Allow it, and Steam starts Battlezone II and connects you. If nothing happens, click **Open in Steam** on that page, or copy the Steam command it shows, press **Win+R** and paste it there. Discord buttons can't open `steam://` links directly, which is why the page sits in between.
+- On a game with a very long name and many mods, the link is too long for a Discord button. Join Game then sends you a private reply with the Steam command to paste into **Win+R** instead.
 - **View in Browser** opens the live game list on [vsr.bz](https://vsr.bz/gw/).
 - **Map details** opens the map's page on vsr.bz.
 

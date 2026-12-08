@@ -122,6 +122,7 @@ Set these in `.env` on the box, or as environment variables on Render.
 | `WATCHBOT_CONFIG` | `watchbot.toml` | The seed host file. |
 | `DEV_GUILD_ID` | none | Test server where commands appear instantly. |
 | `API_URL` | the BZCC session list | Only change this for testing. |
+| `JOIN_URL_TEMPLATE` | `https://vsr.bz/join/?args={args}` | The page Join Game opens. It must start with `https://` and contain `{args}`, which the bot replaces with the game's hex join code. Set it empty and Join Game sends a private copy-paste Steam command instead. |
 
 Game rules are fixed in code, the same as bz2-watchbot: STRAT games only, listed hosts only, games named `test` skipped, and a session ends after 2 missed polls.
 
