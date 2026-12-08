@@ -2,7 +2,7 @@
 .env
 
 # Runtime data (database, logs, backups)
-data/
+/data/
 
 # Python
 __pycache__/
