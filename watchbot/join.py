@@ -1,11 +1,15 @@
 """The Join Game button.
 
 Discord link buttons only open http(s) links, so a button can't launch a
-steam:// link directly. Instead, Join Game is a regular button: clicking it
-sends the clicker a private reply with the game's raw Steam join command to
-paste into a browser's address bar or the Windows Run box.
+steam:// link directly. There are two modes:
 
-It's a dynamic item, so buttons on cards posted before a restart keep working.
+- With JOIN_URL_TEMPLATE set (for example https://vsr.bz/join/?args={args}),
+  Join Game is a link button to that page, which redirects to the steam:// link.
+  {args} is the hex-encoded connect arguments from api.join_args().
+- Without it, Join Game is a regular button: clicking it sends the clicker a
+  private reply with the raw Steam join command to paste into a browser's
+  address bar or the Windows Run box. It's a dynamic item, so buttons on cards
+  posted before a restart keep working.
 """
 
 from __future__ import annotations
@@ -16,6 +20,23 @@ from watchbot import api
 
 CUSTOM_ID_PREFIX = "join:"
 CUSTOM_ID_LIMIT = 100
+BUTTON_URL_LIMIT = 512
+
+# Set once at startup from Settings.join_url_template.
+join_url_template: str | None = None
+
+
+def configure(template: str | None) -> None:
+    global join_url_template
+    join_url_template = template
+
+
+def web_join_url(session: api.Session) -> str | None:
+    """The one-click join page for a session, or None when no page is configured."""
+    if not join_url_template:
+        return None
+    url = join_url_template.replace("{args}", api.join_args(session))
+    return url if len(url) <= BUTTON_URL_LIMIT else None
 
 
 def custom_id_for(session_id: str) -> str | None:

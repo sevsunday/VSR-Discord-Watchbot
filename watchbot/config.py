@@ -38,6 +38,7 @@ class Settings:
     api_url: str = DEFAULT_API_URL
     config_path: Path = Path("watchbot.toml")
     dev_guild_id: int | None = None
+    join_url_template: str | None = None
     seed_hosts: tuple[SeedHost, ...] = field(default_factory=tuple)
 
 
@@ -94,6 +95,10 @@ def load_settings() -> Settings:
     if interval < 10:
         raise ConfigError("CHECK_INTERVAL must be at least 10 seconds")
 
+    join_template = os.environ.get("JOIN_URL_TEMPLATE", "").strip() or None
+    if join_template and (not join_template.startswith("https://") or "{args}" not in join_template):
+        raise ConfigError("JOIN_URL_TEMPLATE must start with https:// and contain {args}")
+
     return Settings(
         token=token,
         db_path=Path(os.environ.get("DB_PATH", "data/watchbot.db")),
@@ -103,5 +108,6 @@ def load_settings() -> Settings:
         api_url=os.environ.get("API_URL", DEFAULT_API_URL),
         config_path=config_path,
         dev_guild_id=int(dev_guild) if dev_guild.isdigit() else None,
+        join_url_template=join_template,
         seed_hosts=load_seed_hosts(config_path),
     )
