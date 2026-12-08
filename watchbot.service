@@ -1,0 +1,20 @@
+# systemd unit for WatchBot. install.sh --service fills in __USER__ and __DIR__
+# and installs it to /etc/systemd/system/watchbot.service.
+[Unit]
+Description=VSR Discord WatchBot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+EnvironmentFile=__DIR__/.env
+ExecStart=__DIR__/.venv/bin/python -m watchbot
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
