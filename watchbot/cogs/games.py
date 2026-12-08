@@ -22,7 +22,7 @@ HELP_TEXT = """\
 WatchBot posts Battlezone II strat games hosted by known VSR hosts, and keeps each game's card up to date.
 
 **On each game card**
-• **Join Game** opens the game in BZ2 through the BZCC website.
+• **Join Game** privately sends you the game's Steam join command. Paste it into your browser's address bar or the Win+R box.
 • **View in Browser** opens the live game list on vsr.bz.
 • **Map details** opens the map's page on vsr.bz.
 • The thread under the card lists who joined and left.

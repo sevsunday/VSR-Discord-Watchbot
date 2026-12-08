@@ -8,7 +8,7 @@ When a watched host starts a game, WatchBot posts a **Game Up** message with a c
 
 | Part | What it shows |
 | --- | --- |
-| Title | The game name. 🔵 means it's in the lobby, 🟢 means it's being played. Click the title to join. |
+| Title | The game name. 🔵 means it's in the lobby, 🟢 means it's being played. |
 | Host, Players, Status | Who's hosting, how full it is, and how long it's been in the lobby or in game. |
 | Mode, NAT Type, Locked | Game mode, the host's network type, and whether the game is locked. |
 | Team 1 / Team 2 | Each player with kills/deaths/score. `C:` marks the commander. Names link to Steam or GOG profiles. |
@@ -20,7 +20,7 @@ The card refreshes about every 30 seconds.
 
 ### Buttons
 
-- **Join Game** opens the game in BZ2 through the BZCC website.
+- **Join Game** sends you a private reply with the game's Steam join command, a `steam://rungame/...` link. Copy it, then paste it into your browser's address bar or press **Win+R** and paste it there. Steam opens Battlezone II and connects you. Discord buttons can't open `steam://` links directly, which is why it's a copy-paste step.
 - **View in Browser** opens the live game list on [vsr.bz](https://vsr.bz/gw/).
 - **Map details** opens the map's page on vsr.bz.
 
