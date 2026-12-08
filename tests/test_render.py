@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import discord
+
 from watchbot import render
 from watchbot.tracker import Snapshot
 from tests.fixtures import ALICE, PROFILE, SEV, make_response, make_session, steam_player
@@ -47,17 +49,24 @@ def test_footer_session_id_round_trips():
     assert render.session_id_from_embed(embed) == "B:abc123"
 
 
-def test_buttons_are_links():
+def test_join_button_then_vsr_links():
     view = render.game_view(make_session([SEV]))
-    labels = [item.label for item in view.children]
-    assert labels == ["Join Game", "View in Browser", "Map details"]
-    assert view.children[2].url == "https://vsr.bz/map/vsreuropa/"
+    join, browser, map_details = view.children
+    assert join.item.label == "Join Game" and join.item.custom_id == "join:Rebellion:G1"
+    assert join.item.style == discord.ButtonStyle.success
+    assert (browser.label, browser.url) == ("View in Browser", "https://vsr.bz/gw/")
+    assert (map_details.label, map_details.url) == ("Map details", "https://vsr.bz/map/vsreuropa/")
 
 
-def test_overlong_join_link_drops_the_button():
-    session = make_session([SEV], name="x" * 300)
-    labels = [item.label for item in render.game_view(session).children]
-    assert "Join Game" not in labels
+def test_card_has_no_website_join_link():
+    embed = render.game_embed(snap(make_session([SEV])), NOW)
+    assert embed.url is None
+    assert "battlezonescrapfield" not in str(embed.to_dict())
+
+
+def test_overlong_session_id_drops_the_join_button():
+    view = render.game_view(make_session([SEV], session_id="x" * 120))
+    assert [type(item).__name__ for item in view.children] == ["Button", "Button"]
 
 
 def test_ended_card_is_trimmed_and_red():
