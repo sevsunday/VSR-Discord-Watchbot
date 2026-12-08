@@ -37,6 +37,15 @@ EXPOSE 8080
 CMD ["uv", "run", "--no-sync", "python", "-m", "watchbot"]
 ```
 
+Add a `.dockerignore` next to it, so your token and local data never end up inside the image:
+
+```
+.env
+data/
+.venv/
+.git/
+```
+
 ## 2. Create a `docker-compose.yml`
 
 ```yaml
