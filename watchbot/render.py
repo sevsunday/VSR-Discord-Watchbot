@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import discord
 
 from watchbot import api, maps
+from watchbot.join import JoinButton, custom_id_for
 from watchbot.api import ApiResponse, Label, Session
 from watchbot.tracker import Snapshot
 
@@ -20,7 +21,6 @@ PURPLE = 0x5865F2
 
 CONTENT_LIMIT = 2000
 FIELD_LIMIT = 1024
-BUTTON_URL_LIMIT = 512
 THREAD_NAME_LIMIT = 100
 
 FOOTER_PREFIX = "GameWatch · ID "
@@ -87,7 +87,6 @@ def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed
     name = session.get("Name") or "Unnamed"
     embed = discord.Embed(
         title=f"{status_dot(session)} {name}"[:256],
-        url=api.web_join_url(session),
         description=f"Trouble joining? [How to switch game versions]({VSR_SITE}/beta)",
         color=status_color(session),
     )
@@ -161,11 +160,10 @@ def mark_embed_ended(embed: discord.Embed, label: str) -> discord.Embed:
 
 
 def game_view(session: Session) -> discord.ui.View:
-    """Link buttons under a card. Link buttons keep working even while the bot restarts."""
+    """Buttons under a card: Join Game (private Steam command), then two vsr.bz links."""
     view = discord.ui.View(timeout=None)
-    join_url = api.web_join_url(session)
-    if len(join_url) <= BUTTON_URL_LIMIT:
-        view.add_item(discord.ui.Button(label="Join Game", emoji="▶️", url=join_url))
+    if session.get("ID") and custom_id_for(session["ID"]):
+        view.add_item(JoinButton(session["ID"]))
     view.add_item(discord.ui.Button(label="View in Browser", url=f"{VSR_SITE}/gw/"))
     view.add_item(discord.ui.Button(label="Map details", url=f"{VSR_SITE}/map/{api.map_file(session)}/"))
     return view

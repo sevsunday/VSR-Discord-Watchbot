@@ -13,6 +13,7 @@ from discord.ext import commands, tasks
 
 from watchbot import __version__, api, recovery, web
 from watchbot.config import Settings
+from watchbot.join import JoinButton
 from watchbot.publisher import Publisher
 from watchbot.store import Store
 from watchbot.tracker import Tracker
@@ -64,6 +65,7 @@ class WatchBot(commands.Bot):
         self.http_session = aiohttp.ClientSession(trust_env=True, headers={"User-Agent": f"VSR-Discord-WatchBot/{__version__}"})
         self.publisher = Publisher(self.store, self.resolve_channel)
 
+        self.add_dynamic_items(JoinButton)
         for extension in EXTENSIONS:
             await self.load_extension(extension)
         self.tree.on_error = self._on_app_command_error

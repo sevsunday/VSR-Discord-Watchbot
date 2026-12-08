@@ -20,7 +20,6 @@ ApiResponse = dict[str, Any]
 Label = tuple[str, str | None]  # (display name, profile URL or None)
 
 STEAM_JOIN_BASE = "steam://rungame/624970/76561198955218468/-connect-mp%20"
-WEB_JOIN_BASE = "https://battlezonescrapfield.github.io/BZCC-Website/?join="
 STEAM_PROFILE_BASE = "https://steamcommunity.com/profiles/"
 STOCK_MOD_ID = "0"
 API_TIMEOUT = aiohttp.ClientTimeout(total=20)
@@ -59,7 +58,7 @@ def string_to_hex(text: str) -> str:
 
 
 def join_args(session: Session) -> str:
-    """The hex-encoded connect arguments shared by the Steam and web join links."""
+    """The hex-encoded connect arguments for a Steam join link."""
     name = session.get("Name")
     name_len = str(len(name)) if name else "0"
 
@@ -86,10 +85,6 @@ def join_args(session: Session) -> str:
 
 def steam_join_url(session: Session) -> str:
     return STEAM_JOIN_BASE + join_args(session)
-
-
-def web_join_url(session: Session) -> str:
-    return WEB_JOIN_BASE + join_args(session)
 
 
 # --- Players ----------------------------------------------------------------

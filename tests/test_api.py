@@ -7,7 +7,7 @@ def test_join_args_match_game_watch_site_encoding():
     plain = "N,3,vsr,10,1325933293,abc,0,"
     assert api.join_args(session) == plain.encode().hex()
     assert api.steam_join_url(session).endswith(plain.encode().hex())
-    assert api.web_join_url(session).startswith("https://battlezonescrapfield.github.io/BZCC-Website/?join=")
+    assert api.steam_join_url(session).startswith("steam://rungame/624970/")
 
 
 def test_join_args_with_extra_mods_and_html_in_name():
