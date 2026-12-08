@@ -1,0 +1,258 @@
+"""Builds the Discord messages WatchBot posts: game cards, buttons and text lines."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+import discord
+
+from watchbot import api, maps
+from watchbot.api import ApiResponse, Label, Session
+from watchbot.tracker import Snapshot
+
+VSR_SITE = maps.VSR_SITE
+GREEN = 0x2ECC71
+BLUE = 0x3498DB
+RED = 0xE74C3C
+GREY = 0x95A5A6
+PURPLE = 0x5865F2
+
+CONTENT_LIMIT = 2000
+FIELD_LIMIT = 1024
+BUTTON_URL_LIMIT = 512
+THREAD_NAME_LIMIT = 100
+
+FOOTER_PREFIX = "GameWatch · ID "
+FOOTER_ID = re.compile(r"GameWatch · ID (\S+)")
+BLANK = "​"
+
+
+def _code(value) -> str:
+    return f"`{str(value).replace('`', 'ˋ')}`"
+
+
+def status_text(session: Session) -> str:
+    mins = api.minutes(session)
+    match api.state(session):
+        case "PreGame":
+            return f"In-Lobby ({mins} mins)"
+        case "InGame":
+            return f"In-Game ({mins} mins)"
+        case None:
+            return "Unknown"
+        case other:
+            return other
+
+
+def status_dot(session: Session) -> str:
+    return {"InGame": "🟢", "PreGame": "🔵"}.get(api.state(session) or "", "⚪")
+
+
+def status_color(session: Session) -> int:
+    return GREEN if api.state(session) == "InGame" else BLUE
+
+
+def session_id_from_embed(embed: discord.Embed) -> str | None:
+    """Read the session ID back from a card's footer (used to recover after data loss)."""
+    match = FOOTER_ID.search((embed.footer.text if embed.footer else None) or "")
+    return match.group(1) if match else None
+
+
+def _footer(embed: discord.Embed, session: Session, now: datetime | None) -> None:
+    embed.set_footer(text=f"{FOOTER_PREFIX}{session.get('ID', '?')}")
+    embed.timestamp = now or datetime.now(timezone.utc)
+
+
+def _teams(session: Session, response: ApiResponse | None, linked: bool) -> dict[str, list[str]]:
+    teams: dict[str, list[tuple[bool, str]]] = {}
+    for player in session.get("Players") or []:
+        team = player.get("Team") or {}
+        team_id = str(team.get("ID", (team.get("SubTeam") or {}).get("ID", -1)))
+        leader = team.get("Leader") is True
+        stats = player.get("Stats") or {}
+        label = api.format_label(api.player_label(player, response), linked)
+        line = f"{'C: ' if leader else ''}{label} ({stats.get('Kills', 0)}/{stats.get('Deaths', 0)}/{stats.get('Score', 0)})"
+        teams.setdefault(team_id, []).append((leader, line))
+    return {tid: [line for _, line in sorted(rows, key=lambda r: not r[0])] for tid, rows in teams.items()}
+
+
+def _team_value(lines: list[str]) -> str:
+    return "\n".join(lines) if lines else "*Empty*"
+
+
+def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed:
+    """The live card for a game, ported from bz2-watchbot's embed layout."""
+    session, response = snapshot.session, snapshot.response
+    name = session.get("Name") or "Unnamed"
+    embed = discord.Embed(
+        title=f"{status_dot(session)} {name}"[:256],
+        url=api.web_join_url(session),
+        description=f"Trouble joining? [How to switch game versions]({VSR_SITE}/beta)",
+        color=status_color(session),
+    )
+    embed.add_field(name="Host", value=_code(api.host_name(session, response)))
+    embed.add_field(name="Players", value=_code(f"{api.player_count(session)}/{api.max_players(session)}"))
+    embed.add_field(name="Status", value=_code(status_text(session)))
+    embed.add_field(name="Mode", value=_code(api.game_mode(session)))
+    embed.add_field(name="NAT Type", value=_code((session.get("Address") or {}).get("NAT_TYPE", "Unknown")))
+    embed.add_field(name="Locked", value=_code("Yes" if api.is_locked(session) else "No"))
+
+    mode = api.game_mode(session)
+    if mode in ("STRAT", "MPI"):
+        teams = _teams(session, response, linked=True)
+        team1 = _team_value(teams.get("1", []))
+        team2 = "**Computer**" if mode == "MPI" else _team_value(teams.get("2", []))
+        if len(team1) > FIELD_LIMIT or len(team2) > FIELD_LIMIT:
+            plain = _teams(session, response, linked=False)
+            team1 = _team_value(plain.get("1", []))[:FIELD_LIMIT]
+            if mode != "MPI":
+                team2 = _team_value(plain.get("2", []))[:FIELD_LIMIT]
+        embed.add_field(name="👥 TEAM 1", value=team1)
+        embed.add_field(name="👥 TEAM 2", value=team2)
+        embed.add_field(name=BLANK, value=BLANK)
+
+    file = api.map_file(session)
+    vsr_map = maps.by_file(file)
+    map_line = f"{api.map_name(session)} ({file})"
+    if vsr_map:
+        extras = [x for x in (vsr_map.size, f"{vsr_map.pools} pools" if vsr_map.pools else None) if x]
+        if extras:
+            map_line += " · " + " · ".join(extras)
+    embed.add_field(name="Map", value=map_line, inline=False)
+
+    mod_name, mod_url = api.mod_info(session, snapshot.mods)
+    version = (session.get("Game") or {}).get("Version", "Unknown")
+    mod = f"[{api.escape_markdown(mod_name)}]({mod_url})" if mod_url else api.escape_markdown(mod_name)
+    embed.add_field(name="Game Mod/Version", value=f"{mod} · {version}", inline=False)
+
+    image = (session.get("Level") or {}).get("Image")
+    if image:
+        embed.set_thumbnail(url=image)
+    _footer(embed, session, now)
+    return embed
+
+
+def ended_embed(snapshot: Snapshot, label: str, now: datetime | None = None) -> discord.Embed:
+    """The trimmed red card left behind when a round or session ends."""
+    session, response = snapshot.session, snapshot.response
+    name = session.get("Name") or "Unnamed"
+    embed = discord.Embed(title=f"❌ {label} · {name}"[:256], color=RED)
+    embed.add_field(name="Host", value=_code(api.host_name(session, response)))
+    embed.add_field(name="Players", value=_code(f"{api.player_count(session)}/{api.max_players(session)}"))
+    embed.add_field(name="Result", value=_code(f"Played {api.minutes(session)} mins"))
+    image = (session.get("Level") or {}).get("Image")
+    if image:
+        embed.set_thumbnail(url=image)
+    _footer(embed, session, now)
+    return embed
+
+
+def mark_embed_ended(embed: discord.Embed, label: str) -> discord.Embed:
+    """End an existing card when only the posted message is known (after a restart)."""
+    ended = embed.copy()
+    title = ended.title or ""
+    name = title.split(" ", 1)[1] if title[:1] in "🟢🔵⚪" and " " in title else title
+    ended.title = f"❌ {label} · {name}"[:256]
+    ended.url = None
+    ended.description = None
+    ended.color = RED
+    return ended
+
+
+def game_view(session: Session) -> discord.ui.View:
+    """Link buttons under a card. Link buttons keep working even while the bot restarts."""
+    view = discord.ui.View(timeout=None)
+    join_url = api.web_join_url(session)
+    if len(join_url) <= BUTTON_URL_LIMIT:
+        view.add_item(discord.ui.Button(label="Join Game", emoji="▶️", url=join_url))
+    view.add_item(discord.ui.Button(label="View in Browser", url=f"{VSR_SITE}/gw/"))
+    view.add_item(discord.ui.Button(label="Map details", url=f"{VSR_SITE}/map/{api.map_file(session)}/"))
+    return view
+
+
+def game_up_content(snapshot: Snapshot, role_id: int | None) -> str:
+    host = api.escape_markdown(api.host_name(snapshot.session, snapshot.response))
+    ping = f" <@&{role_id}>" if role_id else ""
+    return f"🆕 Game Up (Host: {host}){ping}"
+
+
+def new_round_content(snapshot: Snapshot) -> str:
+    host = api.escape_markdown(api.host_name(snapshot.session, snapshot.response))
+    return f"🔄 New round (Host: {host})"
+
+
+def roster_line(snapshot: Snapshot, changes: list[tuple[Label, str]], in_thread: bool) -> str:
+    """One join/leave line. Inside a game's thread the game name is left out."""
+    session = snapshot.session
+
+    def build(linked: bool) -> str:
+        count = f"{api.player_count(session)}/{api.max_players(session)}"
+        text = ", ".join(f"{api.format_label(label, linked)} {action}" for label, action in changes)
+        if in_thread:
+            return f"**{count}** · {text}"
+        return f"**{api.escape_markdown(session.get('Name') or 'Unnamed')}** {count} ({text})"
+
+    content = build(linked=True)
+    if len(content) > CONTENT_LIMIT:
+        content = build(linked=False)[:CONTENT_LIMIT]
+    return content
+
+
+def thread_name(session: Session, round_number: int) -> str:
+    name = (session.get("Name") or "Unnamed").strip() or "Unnamed"
+    suffix = f" · round {round_number}"
+    return name[: THREAD_NAME_LIMIT - len(suffix)] + suffix
+
+
+def thread_intro(session: Session, round_number: int) -> str:
+    return (f"Round {round_number} on **{api.escape_markdown(api.map_name(session))}**. "
+            "Join/leave updates for this round show up here.")
+
+
+def games_list_embed(response: ApiResponse | None, watched: set[str]) -> discord.Embed:
+    """The private /games reply: every current game, watched ones marked."""
+    sessions = [s for s in (response or {}).get("Sessions") or [] if s.get("ID")]
+    if not sessions:
+        return discord.Embed(title="No BZ2 games right now", color=PURPLE)
+    lines = []
+    for session in sessions[:25]:
+        star = " ⭐" if session["ID"] in watched else ""
+        lines.append(
+            f"{status_dot(session)} **{api.escape_markdown(session.get('Name') or 'Unnamed')}**{star} · "
+            f"{api.game_mode(session)} · {api.player_count(session)}/{api.max_players(session)} · {status_text(session)}"
+        )
+    more = len(sessions) - 25
+    if more > 0:
+        lines.append(f"…and {more} more")
+    count = len(sessions)
+    embed = discord.Embed(title=f"{count} BZ2 game{'s' if count != 1 else ''} right now",
+                          description="\n".join(lines)[:4096], color=PURPLE)
+    embed.set_footer(text="⭐ = posted by WatchBot")
+    return embed
+
+
+def map_embed(vsr_map: maps.VsrMap) -> discord.Embed:
+    embed = discord.Embed(title=vsr_map.name, url=vsr_map.url,
+                          description=(vsr_map.description or None) and vsr_map.description[:1000], color=PURPLE)
+    embed.add_field(name="File", value=_code(vsr_map.file))
+    if vsr_map.size:
+        embed.add_field(name="Size", value=_code(vsr_map.size))
+    if vsr_map.pools is not None:
+        embed.add_field(name="Pools", value=_code(vsr_map.pools))
+    if vsr_map.loose is not None:
+        embed.add_field(name="Loose scrap", value=_code(vsr_map.loose))
+    if vsr_map.base_to_base:
+        embed.add_field(name="Base to base", value=_code(vsr_map.base_to_base))
+    if vsr_map.author:
+        embed.add_field(name="Author", value=_code(vsr_map.author))
+    if vsr_map.image:
+        embed.set_thumbnail(url=vsr_map.image)
+    return embed
+
+
+def map_view(vsr_map: maps.VsrMap) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Map details", url=vsr_map.url))
+    view.add_item(discord.ui.Button(label="Browse all maps", url=f"{VSR_SITE}/map"))
+    return view
