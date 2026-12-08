@@ -1,0 +1,77 @@
+# Hosts whose STRAT games WatchBot posts.
+#
+# This list only seeds the database the first time the bot starts.
+# After that, manage hosts in Discord with /watch hosts add|remove|list.
+# Copied from bz2-watchbot's MONITORED_STEAM_IDS.
+
+[[hosts]]
+steam_id = "76561198006115793"
+name = "Domakus"
+
+[[hosts]]
+steam_id = "76561198846500539"
+name = "Xohm"
+
+[[hosts]]
+steam_id = "76561198824607769"
+name = "Cyber"
+
+[[hosts]]
+steam_id = "76561197962996353"
+name = "Herp"
+
+[[hosts]]
+steam_id = "76561198076339639"
+name = "Sly"
+
+[[hosts]]
+steam_id = "76561198820311491"
+name = "m.s"
+
+[[hosts]]
+steam_id = "76561198026325621"
+name = "F9Bomber"
+
+[[hosts]]
+steam_id = "76561199653748651"
+name = "Sev"
+
+[[hosts]]
+steam_id = "76561198045727092"
+name = "Snake"
+
+[[hosts]]
+steam_id = "76561198079394192"
+name = "Tom"
+
+[[hosts]]
+steam_id = "76561198877763773"
+name = "MAX"
+
+[[hosts]]
+steam_id = "76561198045619216"
+name = "Zack"
+
+[[hosts]]
+steam_id = "76561198043392032"
+name = "blue_banana"
+
+[[hosts]]
+steam_id = "76561197974548434"
+name = "VTrider"
+
+[[hosts]]
+steam_id = "76561198345909972"
+name = "Vivify"
+
+[[hosts]]
+steam_id = "76561198136459671"
+name = "Darkvale"
+
+[[hosts]]
+steam_id = "76561198025032941"
+name = "Cloaket"
+
+[[hosts]]
+steam_id = "76561198048896649"
+name = "DraconisMarch"
