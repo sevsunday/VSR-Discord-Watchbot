@@ -56,3 +56,25 @@ def test_custom_id_limit():
 def test_instructions_mention_how_to_use_the_command():
     text = join_instructions(make_session([SEV]))
     assert "Win+R" in text and "address bar" in text
+
+
+def test_join_page_mode_uses_a_link_button(monkeypatch):
+    from watchbot import join, render
+    from watchbot.tracker import Snapshot
+
+    monkeypatch.setattr(join, "join_url_template", "https://vsr.bz/join/?args={args}")
+    session = make_session([SEV])
+    url = join.web_join_url(session)
+    assert url == "https://vsr.bz/join/?args=" + join.api.join_args(session)
+    first = render.game_view(session).children[0]
+    assert (first.label, first.url) == ("Join Game", url)
+    assert render.game_embed(Snapshot(session, make_response(session), {})).url == url
+
+
+def test_overlong_join_page_url_falls_back_to_the_copy_paste_button(monkeypatch):
+    from watchbot import join, render
+
+    monkeypatch.setattr(join, "join_url_template", "https://vsr.bz/join/?args={args}")
+    session = make_session([SEV], name="x" * 300)
+    assert join.web_join_url(session) is None
+    assert isinstance(render.game_view(session).children[0], JoinButton)

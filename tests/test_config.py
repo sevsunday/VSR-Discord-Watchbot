@@ -32,3 +32,13 @@ def test_dotenv_does_not_override_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(config.os, "environ", fake_env)
     config.load_dotenv(env)
     assert fake_env == {"DISCORD_TOKEN": "from-env", "CHECK_INTERVAL": "45"}
+
+
+def test_join_url_template_must_be_https_with_args(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DISCORD_TOKEN", "x")
+    monkeypatch.setenv("JOIN_URL_TEMPLATE", "https://vsr.bz/join/?args={args}")
+    assert config.load_settings().join_url_template == "https://vsr.bz/join/?args={args}"
+    monkeypatch.setenv("JOIN_URL_TEMPLATE", "steam://whatever")
+    with pytest.raises(config.ConfigError):
+        config.load_settings()
