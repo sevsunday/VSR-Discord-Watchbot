@@ -19,7 +19,7 @@ from watchbot.tracker import Tracker
 
 log = logging.getLogger(__name__)
 
-EXTENSIONS: list[str] = []
+EXTENSIONS = ["watchbot.cogs.watch", "watchbot.cogs.games", "watchbot.cogs.notify"]
 
 RESTART_NOTICE = (
     "WatchBot restarted. Relevant BZ2 strat games will be posted here when detected. "
@@ -66,6 +66,7 @@ class WatchBot(commands.Bot):
 
         for extension in EXTENSIONS:
             await self.load_extension(extension)
+        self.tree.on_error = self._on_app_command_error
         await self._sync_commands()
 
         self._web = await web.start(self.health, self.settings.port)
@@ -82,6 +83,19 @@ class WatchBot(commands.Bot):
             log.info("Synced %d slash commands", len(synced))
         except discord.HTTPException as exc:
             log.error("Could not sync slash commands: %s", exc)
+
+    async def _on_app_command_error(self, interaction: discord.Interaction,
+                                    error: discord.app_commands.AppCommandError) -> None:
+        if isinstance(error, discord.app_commands.CheckFailure):
+            message = "You don't have permission to use that here."
+        else:
+            log.error("Command /%s failed", interaction.command.qualified_name if interaction.command else "?",
+                      exc_info=error)
+            message = "Something went wrong. The bot owner can check the logs."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
 
     async def on_ready(self) -> None:
         log.info("Connected as %s (id %s) in %d server(s)", self.user, self.user.id, len(self.guilds))
