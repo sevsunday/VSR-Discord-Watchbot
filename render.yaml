@@ -1,0 +1,22 @@
+# Render Blueprint for the fallback host: a paid background worker with a 1 GB disk.
+# In Render: New > Blueprint, pick this repo, then paste DISCORD_TOKEN when asked.
+services:
+  - type: worker
+    name: vsr-discord-watchbot
+    runtime: python
+    plan: starter
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    startCommand: .venv/bin/python -m watchbot
+    disk:
+      name: watchbot-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DB_PATH
+        value: /var/data/watchbot.db
+      - key: LOG_DIR
+        value: /var/data/logs
