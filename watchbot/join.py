@@ -3,13 +3,14 @@
 Discord link buttons only open http(s) links, so a button can't launch a
 steam:// link directly. There are two modes:
 
-- With JOIN_URL_TEMPLATE set (for example https://vsr.bz/join/?args={args}),
-  Join Game is a link button to that page, which redirects to the steam:// link.
+- With JOIN_URL_TEMPLATE (default https://vsr.bz/join/?args={args}), Join
+  Game is a link button to that page, which opens the steam:// link.
   {args} is the hex-encoded connect arguments from api.join_args().
-- Without it, Join Game is a regular button: clicking it sends the clicker a
-  private reply with the raw Steam join command to paste into a browser's
-  address bar or the Windows Run box. It's a dynamic item, so buttons on cards
-  posted before a restart keep working.
+- With JOIN_URL_TEMPLATE set empty, or when the page link would pass
+  Discord's 512-character limit, Join Game is a regular button: clicking it
+  sends the clicker a private reply with the raw Steam join command to paste
+  into a browser's address bar or the Windows Run box. It's a dynamic item,
+  so buttons on cards posted before a restart keep working.
 """
 
 from __future__ import annotations

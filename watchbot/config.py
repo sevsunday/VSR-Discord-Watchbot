@@ -7,6 +7,10 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Discord buttons can't hold steam:// links, so Join Game opens this page,
+# which hands {args} to Steam. Set JOIN_URL_TEMPLATE empty to turn it off.
+DEFAULT_JOIN_URL_TEMPLATE = "https://vsr.bz/join/?args={args}"
+
 DEFAULT_API_URL = (
     "https://multiplayersessionlist.iondriver.com/api/1.0/sessions"
     "?game=bigboat:battlezone_combat_commander"
@@ -38,7 +42,7 @@ class Settings:
     api_url: str = DEFAULT_API_URL
     config_path: Path = Path("watchbot.toml")
     dev_guild_id: int | None = None
-    join_url_template: str | None = None
+    join_url_template: str | None = DEFAULT_JOIN_URL_TEMPLATE
     seed_hosts: tuple[SeedHost, ...] = field(default_factory=tuple)
 
 
@@ -95,7 +99,7 @@ def load_settings() -> Settings:
     if interval < 10:
         raise ConfigError("CHECK_INTERVAL must be at least 10 seconds")
 
-    join_template = os.environ.get("JOIN_URL_TEMPLATE", "").strip() or None
+    join_template = os.environ.get("JOIN_URL_TEMPLATE", DEFAULT_JOIN_URL_TEMPLATE).strip() or None
     if join_template and (not join_template.startswith("https://") or "{args}" not in join_template):
         raise ConfigError("JOIN_URL_TEMPLATE must start with https:// and contain {args}")
 
