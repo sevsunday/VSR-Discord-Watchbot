@@ -9,12 +9,13 @@ When a watched host starts a game, WatchBot posts a **Game Up** message with a c
 | Part | What it shows |
 | --- | --- |
 | Title | The game name. 🔵 means it's in the lobby, 🟢 means it's being played. |
+| View in Browser | A link to the live game list on [vsr.bz](https://vsr.bz/gw/), like the original GameWatch. |
 | Host, Players, Status | Who's hosting, how full it is, and how long it's been in the lobby or in game. |
-| Mode, NAT Type, Locked | Game mode, the host's network type, and whether the game is locked. |
+| Mode, NAT Type, Version | Game mode (STRAT, MPI and so on), the host's network type, and the game version. |
 | Team 1 / Team 2 | Each player with kills/deaths/score. `C:` marks the commander. Names link to Steam or GOG profiles. |
 | Map | Map name and file, with size and pool count for VSR maps. The picture is the map preview. |
-| Game Mod/Version | The mod the game runs and its version. |
-| Footer | The game's ID and when the card was last updated, in your own time zone. |
+| Game Mod, Locked | The mod the game runs, and whether the game is locked. |
+| Footer | When the card was last updated, shown by Discord in your own time zone. |
 
 The card refreshes about every 30 seconds.
 
@@ -30,7 +31,7 @@ Having trouble joining? The card links to [How to switch game versions](https://
 ### Rounds and endings
 
 - When a round finishes and the players go back to the lobby, that round's card turns red (**❌ Game Ended**) and a fresh card is posted for the next round. New rounds don't ping anyone.
-- When the host closes the game, the last card turns red (**❌ Session Ended**).
+- When the host closes the game, the last card turns red (**❌ Session Ended**). Ended cards keep the mode, NAT type and version, and their Status shows how long the round ran.
 - A red card keeps the game as it was played. **Players** shows the most players who were in the game at once, and the teams list everyone who played, with their last kills/deaths/score. Anyone who left before the end is marked **· left**.
 
 ### Join/leave threads
