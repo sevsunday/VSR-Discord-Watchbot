@@ -4,7 +4,7 @@ Normally the database remembers every live card, so after the first poll the
 bot only has to close cards whose game ended while it was offline. If the
 database was lost (a fresh disk, or a free host with no disk), it can rebuild
 each server's feed channel and live cards from its own recent posts, because
-every card's footer carries the session ID.
+every card carries the session ID (in its View in Browser link; older cards in the footer).
 """
 
 from __future__ import annotations

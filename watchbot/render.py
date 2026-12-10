@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote, unquote
 
 import discord
 
@@ -23,8 +24,13 @@ CONTENT_LIMIT = 2000
 FIELD_LIMIT = 1024
 THREAD_NAME_LIMIT = 100
 
-FOOTER_PREFIX = "GameWatch · ID "
-FOOTER_ID = re.compile(r"GameWatch · ID (\S+)")
+FOOTER_TEXT = "GameWatch · Last updated"
+BROWSER_URL = f"{VSR_SITE}/gw/"
+TROUBLE_LINE = f"Trouble joining? [How to switch game versions]({VSR_SITE}/beta)"
+# The session ID rides along, out of sight, in the View in Browser link's fragment,
+# so cards can be matched to games again if the database is lost.
+BROWSER_ID = re.compile(re.escape(BROWSER_URL) + r"#game=([^)\s]+)")
+LEGACY_FOOTER_ID = re.compile(r"GameWatch · ID (\S+)")  # cards posted before the ID left the footer
 BLANK = "​"
 
 
@@ -53,15 +59,31 @@ def status_color(session: Session) -> int:
     return GREEN if api.state(session) == "InGame" else BLUE
 
 
+def browser_link(session: Session) -> str:
+    """The View in Browser link, carrying the session ID in its fragment."""
+    return f"[View in Browser]({BROWSER_URL}#game={quote(str(session.get('ID', '')), safe='')})"
+
+
 def session_id_from_embed(embed: discord.Embed) -> str | None:
-    """Read the session ID back from a card's footer (used to recover after data loss)."""
-    match = FOOTER_ID.search((embed.footer.text if embed.footer else None) or "")
+    """Read the session ID back from a card (used to recover after data loss)."""
+    if match := BROWSER_ID.search(embed.description or ""):
+        return unquote(match.group(1)) or None
+    match = LEGACY_FOOTER_ID.search((embed.footer.text if embed.footer else None) or "")
     return match.group(1) if match else None
 
 
-def _footer(embed: discord.Embed, session: Session, now: datetime | None) -> None:
-    embed.set_footer(text=f"{FOOTER_PREFIX}{session.get('ID', '?')}")
+def _footer(embed: discord.Embed, now: datetime | None) -> None:
+    """Discord shows the embed timestamp beside the footer in each viewer's own time zone."""
+    embed.set_footer(text=FOOTER_TEXT)
     embed.timestamp = now or datetime.now(timezone.utc)
+
+
+def _nat_type(session: Session) -> str:
+    return (session.get("Address") or {}).get("NAT_TYPE") or "Unknown"
+
+
+def _version(session: Session) -> str:
+    return (session.get("Game") or {}).get("Version") or "Unknown"
 
 
 PlayerRow = tuple[dict, Label, bool]  # (player, label, left before the end)
@@ -124,15 +146,15 @@ def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed
     embed = discord.Embed(
         title=f"{status_dot(session)} {name}"[:256],
         url=web_join_url(session),
-        description=f"Trouble joining? [How to switch game versions]({VSR_SITE}/beta)",
+        description=f"{browser_link(session)}\n{TROUBLE_LINE}",
         color=status_color(session),
     )
     embed.add_field(name="Host", value=_code(api.host_name(session, response)))
     embed.add_field(name="Players", value=_code(f"{api.player_count(session)}/{api.max_players(session)}"))
     embed.add_field(name="Status", value=_code(status_text(session)))
     embed.add_field(name="Mode", value=_code(api.game_mode(session)))
-    embed.add_field(name="NAT Type", value=_code((session.get("Address") or {}).get("NAT_TYPE", "Unknown")))
-    embed.add_field(name="Locked", value=_code("Yes" if api.is_locked(session) else "No"))
+    embed.add_field(name="NAT Type", value=_code(_nat_type(session)))
+    embed.add_field(name="Version", value=_code(_version(session)))
 
     _add_team_fields(embed, api.game_mode(session), _live_rows(session, response))
 
@@ -146,14 +168,14 @@ def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed
     embed.add_field(name="Map", value=map_line, inline=False)
 
     mod_name, mod_url = api.mod_info(session, snapshot.mods)
-    version = (session.get("Game") or {}).get("Version", "Unknown")
     mod = f"[{api.escape_markdown(mod_name)}]({mod_url})" if mod_url else api.escape_markdown(mod_name)
-    embed.add_field(name="Game Mod/Version", value=f"{mod} · {version}", inline=False)
+    embed.add_field(name="Game Mod", value=mod)
+    embed.add_field(name="Locked", value=_code("Yes" if api.is_locked(session) else "No"))
 
     image = (session.get("Level") or {}).get("Image")
     if image:
         embed.set_thumbnail(url=image)
-    _footer(embed, session, now)
+    _footer(embed, now)
     return embed
 
 
@@ -169,19 +191,23 @@ def ended_embed(snapshot: Snapshot, label: str, record: RoundRecord | None = Non
     name = session.get("Name") or "Unnamed"
     played = record is not None and bool(record.players)
     count = record.peak if played else api.player_count(session)
-    embed = discord.Embed(title=f"❌ {label} · {name}"[:256], color=RED)
+    embed = discord.Embed(title=f"❌ {label} · {name}"[:256], description=browser_link(session), color=RED)
     embed.add_field(name="Host", value=_code(api.host_name(session, response)))
     embed.add_field(name="Players", value=_code(f"{count}/{api.max_players(session)}"))
-    embed.add_field(name="Result", value=_code(f"Played {api.minutes(session)} mins"))
+    embed.add_field(name="Status", value=_code(f"Ended ({api.minutes(session)} mins)"))
+    embed.add_field(name="Mode", value=_code(api.game_mode(session)))
+    embed.add_field(name="NAT Type", value=_code(_nat_type(session)))
+    embed.add_field(name="Version", value=_code(_version(session)))
     _add_team_fields(embed, api.game_mode(session), _record_rows(record) if played else _live_rows(session, response))
     image = (session.get("Level") or {}).get("Image")
     if image:
         embed.set_thumbnail(url=image)
-    _footer(embed, session, now)
+    _footer(embed, now)
     return embed
 
 
-def mark_embed_ended(embed: discord.Embed, label: str, record: RoundRecord | None = None) -> discord.Embed:
+def mark_embed_ended(embed: discord.Embed, label: str, record: RoundRecord | None = None,
+                     now: datetime | None = None) -> discord.Embed:
     """End an existing card when only the posted message is known (after a restart).
 
     A round record saved before the restart, if any, replaces the card's
@@ -192,8 +218,14 @@ def mark_embed_ended(embed: discord.Embed, label: str, record: RoundRecord | Non
     name = title.split(" ", 1)[1] if title[:1] in "🟢🔵⚪" and " " in title else title
     ended.title = f"❌ {label} · {name}"[:256]
     ended.url = None
-    ended.description = None
+    ended.description = (match.group(0).join(("[View in Browser](", ")"))
+                         if (match := BROWSER_ID.search(embed.description or "")) else None)
     ended.color = RED
+    fields = {f.name: i for i, f in enumerate(ended.fields)}
+    if (i := fields.get("Status")) is not None:
+        played = re.search(r"\((\d+) mins\)", ended.fields[i].value or "")
+        ended.set_field_at(i, name="Status", value=_code(f"Ended ({played.group(1)} mins)" if played else "Ended"))
+    ended.timestamp = now or datetime.now(timezone.utc)
     if record is not None and record.players:
         _apply_record(ended, record)
     return ended
