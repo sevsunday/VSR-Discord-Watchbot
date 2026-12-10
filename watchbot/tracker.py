@@ -27,6 +27,48 @@ class Snapshot:
 
 
 @dataclass
+class Seen:
+    """One player as last seen during a round."""
+    player: dict
+    label: Label
+
+
+@dataclass
+class RoundRecord:
+    """Everyone seen in-game during one round, so an ended card shows the game as it was played.
+
+    Players who leave stay in the record with their last team and stats. Only
+    In-Game polls are recorded, so people passing through the lobby are left out.
+    """
+    players: dict[str, Seen] = field(default_factory=dict)  # player_key -> last view, first-seen order
+    present: set[str] = field(default_factory=set)  # keys in the latest In-Game poll
+    peak: int = 0  # most players seen in-game at once
+
+    def observe(self, session: Session, response: ApiResponse | None) -> None:
+        present: set[str] = set()
+        for player in session.get("Players") or []:
+            key = api.player_key(player)
+            if key in present:
+                continue
+            present.add(key)
+            self.players[key] = Seen(player, api.player_label(player, response))
+        self.present = present
+        self.peak = max(self.peak, api.player_count(session), len(present))
+
+    def to_json(self) -> dict:
+        return {
+            "players": [[key, seen.player, list(seen.label)] for key, seen in self.players.items()],
+            "present": sorted(self.present),
+            "peak": self.peak,
+        }
+
+    @classmethod
+    def from_json(cls, data: dict) -> "RoundRecord":
+        players = {key: Seen(player, (label[0], label[1])) for key, player, label in data.get("players") or []}
+        return cls(players, set(data.get("present") or []), int(data.get("peak") or 0))
+
+
+@dataclass
 class GameStarted:
     """A watched session appeared. Post a card and ping."""
     snapshot: Snapshot
@@ -36,6 +78,7 @@ class GameStarted:
 class RoundEnded:
     """The game went from In-Game back to the lobby. Close the old card."""
     snapshot: Snapshot  # the last In-Game view of the round
+    record: RoundRecord | None = None  # everyone who played the round
 
 
 @dataclass
@@ -60,6 +103,7 @@ class RosterChanged:
 class SessionEnded:
     """The session has been gone for the grace period. Close its card."""
     snapshot: Snapshot  # the last view of the session
+    record: RoundRecord | None = None  # everyone who played the last round
 
 
 Event = GameStarted | RoundEnded | RoundStarted | GameUpdated | RosterChanged | SessionEnded
@@ -69,6 +113,7 @@ Event = GameStarted | RoundEnded | RoundStarted | GameUpdated | RosterChanged | 
 class _Tracked:
     snapshot: Snapshot
     roster: dict[str, Label]
+    record: RoundRecord = field(default_factory=RoundRecord)
     missed: int = 0
 
 
@@ -87,6 +132,7 @@ class Tracker:
     known_mods: dict = field(default_factory=dict)
     latest_response: ApiResponse | None = None
     _tracked: dict[str, _Tracked] = field(default_factory=dict)
+    _restored: dict[str, RoundRecord] = field(default_factory=dict)
 
     @property
     def active_ids(self) -> set[str]:
@@ -96,7 +142,22 @@ class Tracker:
         tracked = self._tracked.get(session_id)
         return tracked.snapshot if tracked else None
 
+    def records(self) -> dict[str, RoundRecord]:
+        """Round records worth saving: active sessions that have had someone in-game."""
+        return {sid: t.record for sid, t in self._tracked.items() if t.record.players}
+
+    def restore(self, saved: dict[str, RoundRecord]) -> None:
+        """Pick up round records saved before a restart. Used only by the next update():
+        a record carries over if its session is still in-game, otherwise it is dropped."""
+        self._restored = dict(saved)
+
     def update(self, response: ApiResponse, hosts: Iterable[str]) -> list[Event]:
+        try:
+            return self._update(response, hosts)
+        finally:
+            self._restored = {}
+
+    def _update(self, response: ApiResponse, hosts: Iterable[str]) -> list[Event]:
         hosts = set(hosts)
         self.latest_response = response
         self.known_mods = {**self.known_mods, **(response.get("Mods") or {})}
@@ -111,7 +172,7 @@ class Tracker:
                 continue
             tracked.missed += 1
             if tracked.missed >= self.grace_polls:
-                events.append(SessionEnded(tracked.snapshot))
+                events.append(SessionEnded(tracked.snapshot, tracked.record))
                 del self._tracked[session_id]
 
         for session in sessions:
@@ -127,9 +188,22 @@ class Tracker:
 
         snapshot = Snapshot(session=session, response=response, mods=dict(self.known_mods))
         roster = api.build_roster(session, response)
+        in_game = api.state(session) == "InGame"
+        round_over = (previous is not None and api.state(previous.snapshot.session) == "InGame"
+                      and api.state(session) == "PreGame")
+        if previous is None:
+            # After a restart, carry on the saved record if the same round is still being played.
+            restored = self._restored.pop(session_id, None)
+            record = restored if restored is not None and in_game else RoundRecord()
+        elif round_over:
+            record = RoundRecord()
+        else:
+            record = previous.record
+        if in_game:
+            record.observe(session, response)
         # Commit the new baseline first, so changes seen while a session is
         # filtered out are never replayed later.
-        self._tracked[session_id] = _Tracked(snapshot=snapshot, roster=roster)
+        self._tracked[session_id] = _Tracked(snapshot=snapshot, roster=roster, record=record)
 
         if previous is None:
             return [GameStarted(snapshot)]
@@ -137,8 +211,8 @@ class Tracker:
             return []
 
         events: list[Event] = []
-        if api.state(previous.snapshot.session) == "InGame" and api.state(session) == "PreGame":
-            events += [RoundEnded(previous.snapshot), RoundStarted(snapshot)]
+        if round_over:
+            events += [RoundEnded(previous.snapshot, previous.record), RoundStarted(snapshot)]
         else:
             events.append(GameUpdated(snapshot))
 

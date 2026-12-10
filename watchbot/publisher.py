@@ -9,8 +9,8 @@ import discord
 
 from watchbot import render
 from watchbot.store import Card, GuildSettings, Store
-from watchbot.tracker import (Event, GameStarted, GameUpdated, RosterChanged, RoundEnded, RoundStarted,
-                              SessionEnded, Snapshot)
+from watchbot.tracker import (Event, GameStarted, GameUpdated, RosterChanged, RoundEnded, RoundRecord,
+                              RoundStarted, SessionEnded, Snapshot)
 
 log = logging.getLogger(__name__)
 
@@ -39,14 +39,14 @@ class Publisher:
                 await self._for_each_guild(lambda s: self._show(snapshot, s, ping=True))
             case GameUpdated():
                 await self._for_each_guild(lambda s: self._show(snapshot, s, ping=False))
-            case RoundEnded():
-                await self._end_all(snapshot, "Game Ended")
+            case RoundEnded(record=record):
+                await self._end_all(snapshot, "Game Ended", record)
             case RoundStarted():
                 await self._for_each_guild(lambda s: self._post(snapshot, s, ping=False, new_round=True))
             case RosterChanged(changes=changes):
                 await self._for_each_guild(lambda s: self._roster(snapshot, s, changes))
-            case SessionEnded():
-                await self._end_all(snapshot, "Session Ended")
+            case SessionEnded(record=record):
+                await self._end_all(snapshot, "Session Ended", record)
                 for key in [k for k in self._rounds if k[0] == snapshot.session_id]:
                     del self._rounds[key]
 
@@ -115,23 +115,24 @@ class Publisher:
         log.info("Posted %s for %s in server %s", "new round" if new_round else "game",
                  snapshot.session.get("Name"), settings.guild_id)
 
-    async def _end_all(self, snapshot: Snapshot, label: str) -> None:
+    async def _end_all(self, snapshot: Snapshot, label: str, record: RoundRecord | None = None) -> None:
         for card in await self.store.cards_for_session(snapshot.session_id):
             try:
-                await self._end(card, embed=render.ended_embed(snapshot, label))
+                await self._end(card, embed=render.ended_embed(snapshot, label, record))
             except discord.HTTPException as exc:
                 log.warning("Could not end card for %s in server %s: %s", card.session_id, card.guild_id, exc)
             self._rounds[(card.session_id, card.guild_id)] = card.round
             await self.store.delete_card(card.session_id, card.guild_id)
 
-    async def end_orphan(self, card: Card, label: str = "Session Ended") -> None:
-        """End a card whose game vanished while the bot was offline, using the posted embed."""
+    async def end_orphan(self, card: Card, label: str = "Session Ended", record: RoundRecord | None = None) -> None:
+        """End a card whose game vanished while the bot was offline, using the posted embed
+        and the round record saved before the restart, if there is one."""
         try:
             channel = await self.resolve_channel(card.channel_id)
             if channel is not None:
                 message = await channel.fetch_message(card.message_id)
                 if message.embeds:
-                    await self._end(card, embed=render.mark_embed_ended(message.embeds[0], label))
+                    await self._end(card, embed=render.mark_embed_ended(message.embeds[0], label, record))
         except discord.HTTPException as exc:
             log.warning("Could not end old card for %s: %s", card.session_id, exc)
         await self.store.delete_card(card.session_id, card.guild_id)

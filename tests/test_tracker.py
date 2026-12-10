@@ -128,6 +128,90 @@ def test_mods_are_remembered_across_polls():
     assert "1325933293" in updated.snapshot.mods
 
 
+def names(record):
+    return {seen.label[0]: key in record.present for key, seen in record.players.items()}
+
+
+def test_record_keeps_players_who_left_and_the_peak():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE], state="InGame"))
+    poll(tr, make_session([SEV, ALICE, BOB], state="InGame"))
+    poll(tr, make_session([SEV], state="InGame"))
+    poll(tr)
+    (ended,) = poll(tr)
+    assert isinstance(ended, t.SessionEnded)
+    assert names(ended.record) == {"Sev": True, "Alice": False, "Bob": False}
+    assert ended.record.peak == 3
+
+
+def test_record_keeps_last_seen_stats_and_team():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE], state="InGame"))
+    moved = {**ALICE, "Team": {"ID": "2"}, "Stats": {"Kills": 9, "Deaths": 0, "Score": 50}}
+    poll(tr, make_session([SEV, moved], state="InGame"))
+    poll(tr, make_session([SEV], state="InGame"))
+    record = tr.records()["Rebellion:G1"]
+    alice = record.players["S76561190000000001"].player
+    assert alice["Team"]["ID"] == "2" and alice["Stats"]["Kills"] == 9
+
+
+def test_lobby_polls_are_not_recorded():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE]))
+    poll(tr, make_session([SEV, BOB]))
+    assert tr.records() == {}
+    poll(tr)
+    (ended,) = poll(tr)
+    assert ended.record.players == {}
+
+
+def test_new_round_gets_a_fresh_record():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE], state="InGame"))
+    poll(tr, make_session([SEV, ALICE, BOB], state="InGame"))
+    events = poll(tr, make_session([SEV], state="PreGame"))
+    assert kinds(events) == ["RoundEnded", "RoundStarted", "RosterChanged"]
+    round_ended = events[0]
+    assert set(names(round_ended.record)) == {"Sev", "Alice", "Bob"}
+    assert round_ended.record.peak == 3
+    poll(tr, make_session([SEV, CAROL], state="InGame"))
+    assert set(names(tr.records()["Rebellion:G1"])) == {"Sev", "Carol"}
+
+
+def test_record_survives_json_round_trip():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE], state="InGame"))
+    poll(tr, make_session([SEV], state="InGame"))
+    record = tr.records()["Rebellion:G1"]
+    assert t.RoundRecord.from_json(record.to_json()) == record
+
+
+def test_restored_record_used_while_game_still_running():
+    before = t.Tracker()
+    poll(before, make_session([SEV, ALICE, BOB], state="InGame"))
+    poll(before, make_session([SEV], state="InGame"))
+    saved = {sid: t.RoundRecord.from_json(r.to_json()) for sid, r in before.records().items()}
+
+    after = t.Tracker()
+    after.restore(saved)
+    poll(after, make_session([SEV, CAROL], state="InGame"))
+    record = after.records()["Rebellion:G1"]
+    assert names(record) == {"Sev": True, "Alice": False, "Bob": False, "Carol": True}
+    assert record.peak == 3
+
+
+def test_restored_record_dropped_when_game_is_back_in_lobby():
+    before = t.Tracker()
+    poll(before, make_session([SEV, ALICE], state="InGame"))
+    after = t.Tracker()
+    after.restore(before.records())
+    poll(after, make_session([SEV]))
+    assert after.records() == {}
+    # The restore only applies to the first poll.
+    poll(after, make_session([SEV], state="InGame"))
+    assert names(after.records()["Rebellion:G1"]) == {"Sev": True}
+
+
 def test_session_watched_again_after_host_list_change():
     tr = t.Tracker()
     assert tr.update(make_response(make_session([ALICE])), set()) == []

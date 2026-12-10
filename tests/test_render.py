@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import discord
 
 from watchbot import render
-from watchbot.tracker import Snapshot
+from watchbot.tracker import RoundRecord, Snapshot
 from tests.fixtures import ALICE, PROFILE, SEV, make_response, make_session, steam_player
 
 NOW = datetime(2026, 12, 8, 2, 52, tzinfo=timezone.utc)
@@ -69,11 +69,50 @@ def test_overlong_session_id_drops_the_join_button():
     assert [type(item).__name__ for item in view.children] == ["Button", "Button"]
 
 
-def test_ended_card_is_trimmed_and_red():
-    embed = render.ended_embed(snap(make_session([SEV, ALICE], seconds=34 * 60)), "Session Ended", NOW)
+LEADER = steam_player("Sev", "76561199653748651", 1, leader=True)
+OPPONENT = steam_player("Alice", "76561190000000001", 2, team="2")
+QUITTER = steam_player("Bob", "76561190000000002", 3, team="2")
+
+
+def played_record():
+    """Sev and Alice played to the end; Bob left part way through. Peak was 3."""
+    record = RoundRecord()
+    full = make_session([LEADER, OPPONENT, QUITTER], state="InGame")
+    record.observe(full, make_response(full))
+    end = make_session([LEADER, OPPONENT], state="InGame")
+    record.observe(end, make_response(end))
+    return record
+
+
+def test_ended_card_without_record_shows_last_poll():
+    embed = render.ended_embed(snap(make_session([LEADER, OPPONENT], seconds=34 * 60)), "Session Ended", now=NOW)
+    f = fields(embed)
     assert embed.title == "❌ Session Ended · vsr"
     assert embed.color.value == render.RED
-    assert fields(embed) == {"Host": "`Sev`", "Players": "`2/10`", "Result": "`Played 34 mins`"}
+    assert (f["Host"], f["Players"], f["Result"]) == ("`Sev`", "`2/10`", "`Played 34 mins`")
+    assert f["👥 TEAM 1"] == f"C: [Sev]({PROFILE}76561199653748651/) (1/2/3)"
+    assert f["👥 TEAM 2"] == f"[Alice]({PROFILE}76561190000000001/) (1/2/3)"
+    assert "Map" not in f and embed.footer.text == "GameWatch · ID Rebellion:G1"
+
+
+def test_ended_card_shows_everyone_who_played_and_the_peak():
+    last = snap(make_session([LEADER], state="InGame", seconds=40 * 60))  # everyone else already gone
+    f = fields(render.ended_embed(last, "Session Ended", played_record(), now=NOW))
+    assert f["Players"] == "`3/10`"
+    assert f["👥 TEAM 1"] == f"C: [Sev]({PROFILE}76561199653748651/) (1/2/3)"
+    assert f["👥 TEAM 2"] == (f"[Alice]({PROFILE}76561190000000001/) (1/2/3)\n"
+                              f"[Bob]({PROFILE}76561190000000002/) (1/2/3) · left")
+
+
+def test_ended_card_with_empty_record_falls_back_to_last_poll():
+    f = fields(render.ended_embed(snap(make_session([SEV, ALICE])), "Session Ended", RoundRecord(), now=NOW))
+    assert f["Players"] == "`2/10`"
+    assert "[Alice]" in f["👥 TEAM 1"]
+
+
+def test_ended_mpi_card_shows_computer():
+    f = fields(render.ended_embed(snap(make_session([SEV], mode="MPI")), "Session Ended", played_record()))
+    assert f["👥 TEAM 2"] == "**Computer**"
 
 
 def test_mark_existing_embed_ended():
@@ -82,6 +121,15 @@ def test_mark_existing_embed_ended():
     assert ended.title == "❌ Session Ended · vsr"
     assert ended.url is None and ended.color.value == render.RED
     assert render.session_id_from_embed(ended) == "Rebellion:G1"
+    assert fields(ended)["Players"] == "`1/10`"
+
+
+def test_mark_existing_embed_ended_with_saved_record():
+    live = render.game_embed(snap(make_session([LEADER], state="InGame")), NOW)
+    f = fields(render.mark_embed_ended(live, "Session Ended", played_record()))
+    assert f["Players"] == "`3/10`"
+    assert f["👥 TEAM 2"].endswith("(1/2/3) · left")
+    assert "Map" in f  # the rest of the copied card is kept
 
 
 def test_game_up_pings_only_with_a_role():

@@ -1,7 +1,8 @@
-"""SQLite storage: the host list, each server's settings, and the live game cards."""
+"""SQLite storage: the host list, each server's settings, the live game cards, and who played each live game."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -36,6 +37,10 @@ CREATE TABLE IF NOT EXISTS cards (
     round      INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (session_id, guild_id)
 );
+CREATE TABLE IF NOT EXISTS round_records (
+    session_id TEXT PRIMARY KEY,
+    data       TEXT NOT NULL
+);
 """
 
 
@@ -62,6 +67,7 @@ class Store:
     def __init__(self, db: aiosqlite.Connection, is_new: bool):
         self._db = db
         self.is_new = is_new
+        self._saved_records: dict[str, str] | None = None  # session_id -> JSON as last written
 
     @classmethod
     async def open(cls, path: Path | str) -> "Store":
@@ -185,3 +191,26 @@ class Store:
     async def delete_card(self, session_id: str, guild_id: int) -> None:
         await self._db.execute("DELETE FROM cards WHERE session_id = ? AND guild_id = ?", (session_id, guild_id))
         await self._db.commit()
+
+    # --- round records (who played each live game, kept across restarts) ------
+
+    async def load_round_records(self) -> dict[str, dict]:
+        async with self._db.execute("SELECT session_id, data FROM round_records") as cur:
+            rows = {row["session_id"]: row["data"] async for row in cur}
+        self._saved_records = dict(rows)
+        return {sid: json.loads(data) for sid, data in rows.items()}
+
+    async def sync_round_records(self, records: dict[str, dict]) -> None:
+        """Make the table hold exactly these records, writing only the ones that changed."""
+        if self._saved_records is None:
+            await self.load_round_records()
+        saved = self._saved_records
+        encoded = {sid: json.dumps(data, separators=(",", ":"), sort_keys=True) for sid, data in records.items()}
+        changed = [(sid, data) for sid, data in encoded.items() if saved.get(sid) != data]
+        gone = [(sid,) for sid in saved if sid not in encoded]
+        if not changed and not gone:
+            return
+        await self._db.executemany("INSERT OR REPLACE INTO round_records (session_id, data) VALUES (?, ?)", changed)
+        await self._db.executemany("DELETE FROM round_records WHERE session_id = ?", gone)
+        await self._db.commit()
+        self._saved_records = encoded

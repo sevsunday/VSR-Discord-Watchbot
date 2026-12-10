@@ -31,6 +31,7 @@ Having trouble joining? The card links to [How to switch game versions](https://
 
 - When a round finishes and the players go back to the lobby, that round's card turns red (**❌ Game Ended**) and a fresh card is posted for the next round. New rounds don't ping anyone.
 - When the host closes the game, the last card turns red (**❌ Session Ended**).
+- A red card keeps the game as it was played. **Players** shows the most players who were in the game at once, and the teams list everyone who played, with their last kills/deaths/score. Anyone who left before the end is marked **· left**.
 
 ### Join/leave threads
 

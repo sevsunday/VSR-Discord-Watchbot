@@ -17,19 +17,25 @@ import discord
 from watchbot import render
 from watchbot.publisher import Publisher
 from watchbot.store import Card, GuildSettings, Store
+from watchbot.tracker import RoundRecord
 
 log = logging.getLogger(__name__)
 
 SCAN_LIMIT = 30  # recent messages read per channel when rebuilding
 
 
-async def reconcile(store: Store, publisher: Publisher, watched_ids: set[str]) -> int:
-    """End stored cards whose game is no longer being watched. Run once, after the first poll."""
+async def reconcile(store: Store, publisher: Publisher, watched_ids: set[str],
+                    records: dict[str, RoundRecord] | None = None) -> int:
+    """End stored cards whose game is no longer being watched. Run once, after the first poll.
+
+    `records` are the round records saved before the restart: a game that ended
+    while the bot was offline still gets everyone who played on its final card.
+    """
     ended = 0
     for card in await store.all_cards():
         if card.session_id not in watched_ids:
             log.info("Game %s ended while the bot was offline, closing its card", card.session_id)
-            await publisher.end_orphan(card)
+            await publisher.end_orphan(card, record=(records or {}).get(card.session_id))
             ended += 1
     return ended
 

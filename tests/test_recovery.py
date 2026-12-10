@@ -5,9 +5,9 @@ import pytest
 from watchbot import recovery, render
 from watchbot.publisher import Publisher
 from watchbot.store import Card, GuildSettings, Store
-from watchbot.tracker import Snapshot
+from watchbot.tracker import RoundRecord, Snapshot
 from tests.fakes import World
-from tests.fixtures import SEV, make_response, make_session
+from tests.fixtures import ALICE, SEV, make_response, make_session
 
 BOT_ID = 777
 
@@ -59,6 +59,20 @@ async def test_reconcile_ends_only_cards_for_games_that_are_gone(store):
     assert ended == 1
     assert gone.embeds[0].title.startswith("❌ Session Ended")
     assert [c.session_id for c in await store.all_cards()] == ["LIVE"]
+
+
+async def test_reconcile_uses_saved_record_for_games_that_ended_offline(store):
+    world = World()
+    feed = world.channel()
+    gone = await feed.send("up", embed=card_embed("GONE"))
+    await store.save_card(Card("GONE", 1, feed.id, gone.id))
+    record = RoundRecord()
+    full = make_session([SEV, ALICE], session_id="GONE", state="InGame")
+    record.observe(full, make_response(full))
+    record.observe(make_session([SEV], session_id="GONE", state="InGame"), None)
+    await recovery.reconcile(store, Publisher(store, world.resolve), set(), {"GONE": record})
+    players = {f.name: f.value for f in gone.embeds[0].fields}["Players"]
+    assert players == "`2/10`"
 
 
 async def test_rebuild_recovers_channel_role_and_live_cards(store):

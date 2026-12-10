@@ -10,7 +10,7 @@ import discord
 from watchbot import api, maps
 from watchbot.join import JoinButton, custom_id_for, web_join_url
 from watchbot.api import ApiResponse, Label, Session
-from watchbot.tracker import Snapshot
+from watchbot.tracker import RoundRecord, Snapshot
 
 VSR_SITE = maps.VSR_SITE
 GREEN = 0x2ECC71
@@ -64,21 +64,57 @@ def _footer(embed: discord.Embed, session: Session, now: datetime | None) -> Non
     embed.timestamp = now or datetime.now(timezone.utc)
 
 
-def _teams(session: Session, response: ApiResponse | None, linked: bool) -> dict[str, list[str]]:
+PlayerRow = tuple[dict, Label, bool]  # (player, label, left before the end)
+TEAM_FIELDS = ("👥 TEAM 1", "👥 TEAM 2")
+
+
+def _live_rows(session: Session, response: ApiResponse | None) -> list[PlayerRow]:
+    return [(player, api.player_label(player, response), False) for player in session.get("Players") or []]
+
+
+def _record_rows(record: RoundRecord) -> list[PlayerRow]:
+    return [(seen.player, seen.label, key not in record.present) for key, seen in record.players.items()]
+
+
+def _teams(rows: list[PlayerRow], linked: bool) -> dict[str, list[str]]:
     teams: dict[str, list[tuple[bool, str]]] = {}
-    for player in session.get("Players") or []:
+    for player, label, left in rows:
         team = player.get("Team") or {}
         team_id = str(team.get("ID", (team.get("SubTeam") or {}).get("ID", -1)))
         leader = team.get("Leader") is True
         stats = player.get("Stats") or {}
-        label = api.format_label(api.player_label(player, response), linked)
-        line = f"{'C: ' if leader else ''}{label} ({stats.get('Kills', 0)}/{stats.get('Deaths', 0)}/{stats.get('Score', 0)})"
+        line = (f"{'C: ' if leader else ''}{api.format_label(label, linked)} "
+                f"({stats.get('Kills', 0)}/{stats.get('Deaths', 0)}/{stats.get('Score', 0)})"
+                f"{' · left' if left else ''}")
         teams.setdefault(team_id, []).append((leader, line))
     return {tid: [line for _, line in sorted(rows, key=lambda r: not r[0])] for tid, rows in teams.items()}
 
 
 def _team_value(lines: list[str]) -> str:
     return "\n".join(lines) if lines else "*Empty*"
+
+
+def _team_values(mode: str, rows: list[PlayerRow]) -> tuple[str, str] | None:
+    """Team 1 and Team 2 field values, or None for modes without teams."""
+    if mode not in ("STRAT", "MPI"):
+        return None
+    teams = _teams(rows, linked=True)
+    team1 = _team_value(teams.get("1", []))
+    team2 = "**Computer**" if mode == "MPI" else _team_value(teams.get("2", []))
+    if len(team1) > FIELD_LIMIT or len(team2) > FIELD_LIMIT:
+        plain = _teams(rows, linked=False)
+        team1 = _team_value(plain.get("1", []))[:FIELD_LIMIT]
+        if mode != "MPI":
+            team2 = _team_value(plain.get("2", []))[:FIELD_LIMIT]
+    return team1, team2
+
+
+def _add_team_fields(embed: discord.Embed, mode: str, rows: list[PlayerRow]) -> None:
+    values = _team_values(mode, rows)
+    if values:
+        embed.add_field(name=TEAM_FIELDS[0], value=values[0])
+        embed.add_field(name=TEAM_FIELDS[1], value=values[1])
+        embed.add_field(name=BLANK, value=BLANK)
 
 
 def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed:
@@ -98,19 +134,7 @@ def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed
     embed.add_field(name="NAT Type", value=_code((session.get("Address") or {}).get("NAT_TYPE", "Unknown")))
     embed.add_field(name="Locked", value=_code("Yes" if api.is_locked(session) else "No"))
 
-    mode = api.game_mode(session)
-    if mode in ("STRAT", "MPI"):
-        teams = _teams(session, response, linked=True)
-        team1 = _team_value(teams.get("1", []))
-        team2 = "**Computer**" if mode == "MPI" else _team_value(teams.get("2", []))
-        if len(team1) > FIELD_LIMIT or len(team2) > FIELD_LIMIT:
-            plain = _teams(session, response, linked=False)
-            team1 = _team_value(plain.get("1", []))[:FIELD_LIMIT]
-            if mode != "MPI":
-                team2 = _team_value(plain.get("2", []))[:FIELD_LIMIT]
-        embed.add_field(name="👥 TEAM 1", value=team1)
-        embed.add_field(name="👥 TEAM 2", value=team2)
-        embed.add_field(name=BLANK, value=BLANK)
+    _add_team_fields(embed, api.game_mode(session), _live_rows(session, response))
 
     file = api.map_file(session)
     vsr_map = maps.by_file(file)
@@ -133,14 +157,23 @@ def game_embed(snapshot: Snapshot, now: datetime | None = None) -> discord.Embed
     return embed
 
 
-def ended_embed(snapshot: Snapshot, label: str, now: datetime | None = None) -> discord.Embed:
-    """The trimmed red card left behind when a round or session ends."""
+def ended_embed(snapshot: Snapshot, label: str, record: RoundRecord | None = None,
+                now: datetime | None = None) -> discord.Embed:
+    """The red card left behind when a round or session ends.
+
+    With a round record it shows the game as it was played: the peak player
+    count and everyone who played, marking those who left before the end.
+    Without one (the game never left the lobby) it shows the last poll.
+    """
     session, response = snapshot.session, snapshot.response
     name = session.get("Name") or "Unnamed"
+    played = record is not None and bool(record.players)
+    count = record.peak if played else api.player_count(session)
     embed = discord.Embed(title=f"❌ {label} · {name}"[:256], color=RED)
     embed.add_field(name="Host", value=_code(api.host_name(session, response)))
-    embed.add_field(name="Players", value=_code(f"{api.player_count(session)}/{api.max_players(session)}"))
+    embed.add_field(name="Players", value=_code(f"{count}/{api.max_players(session)}"))
     embed.add_field(name="Result", value=_code(f"Played {api.minutes(session)} mins"))
+    _add_team_fields(embed, api.game_mode(session), _record_rows(record) if played else _live_rows(session, response))
     image = (session.get("Level") or {}).get("Image")
     if image:
         embed.set_thumbnail(url=image)
@@ -148,8 +181,12 @@ def ended_embed(snapshot: Snapshot, label: str, now: datetime | None = None) -> 
     return embed
 
 
-def mark_embed_ended(embed: discord.Embed, label: str) -> discord.Embed:
-    """End an existing card when only the posted message is known (after a restart)."""
+def mark_embed_ended(embed: discord.Embed, label: str, record: RoundRecord | None = None) -> discord.Embed:
+    """End an existing card when only the posted message is known (after a restart).
+
+    A round record saved before the restart, if any, replaces the card's
+    player count and team lists, so players who left are not lost.
+    """
     ended = embed.copy()
     title = ended.title or ""
     name = title.split(" ", 1)[1] if title[:1] in "🟢🔵⚪" and " " in title else title
@@ -157,7 +194,21 @@ def mark_embed_ended(embed: discord.Embed, label: str) -> discord.Embed:
     ended.url = None
     ended.description = None
     ended.color = RED
+    if record is not None and record.players:
+        _apply_record(ended, record)
     return ended
+
+
+def _apply_record(embed: discord.Embed, record: RoundRecord) -> None:
+    fields = {f.name: i for i, f in enumerate(embed.fields)}
+    if (i := fields.get("Players")) is not None:
+        _, _, max_part = embed.fields[i].value.strip("`").partition("/")
+        embed.set_field_at(i, name="Players", value=_code(f"{record.peak}/{max_part or '?'}"))
+    if TEAM_FIELDS[0] in fields and TEAM_FIELDS[1] in fields:
+        mode = "MPI" if embed.fields[fields[TEAM_FIELDS[1]]].value == "**Computer**" else "STRAT"
+        team1, team2 = _team_values(mode, _record_rows(record))
+        embed.set_field_at(fields[TEAM_FIELDS[0]], name=TEAM_FIELDS[0], value=team1)
+        embed.set_field_at(fields[TEAM_FIELDS[1]], name=TEAM_FIELDS[1], value=team2)
 
 
 def game_view(session: Session) -> discord.ui.View:

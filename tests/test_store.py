@@ -41,6 +41,18 @@ async def test_settings_round_trip(store):
     assert await store.get_settings(2) is None
 
 
+async def test_round_records_sync_and_survive_reopen(tmp_path):
+    first = await Store.open(tmp_path / "w.db")
+    await first.sync_round_records({"S1": {"peak": 3}, "S2": {"peak": 1}})
+    await first.sync_round_records({"S1": {"peak": 4}})  # S2 ended, S1 changed
+    await first.close()
+    second = await Store.open(tmp_path / "w.db")
+    assert await second.load_round_records() == {"S1": {"peak": 4}}
+    await second.sync_round_records({})
+    assert await second.load_round_records() == {}
+    await second.close()
+
+
 async def test_cards_and_forget_guild(store):
     await store.save_settings(GuildSettings(1, 10))
     await store.save_card(Card("S1", 1, 10, 100, 100, 2))

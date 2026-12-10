@@ -17,7 +17,7 @@ from watchbot import join
 from watchbot.join import JoinButton
 from watchbot.publisher import Publisher
 from watchbot.store import Store
-from watchbot.tracker import Tracker
+from watchbot.tracker import RoundRecord, Tracker
 
 log = logging.getLogger(__name__)
 
@@ -187,16 +187,27 @@ class WatchBot(commands.Bot):
             if response is None:
                 return
 
-            if not self._recovered and self.store.is_new:
-                await recovery.rebuild_from_discord(self.store, self.user.id, self.guilds)
+            saved: dict[str, RoundRecord] = {}
+            if not self._recovered:
+                if self.store.is_new:
+                    await recovery.rebuild_from_discord(self.store, self.user.id, self.guilds)
+                # Who played each game before a restart, so ended cards still list everyone.
+                saved = {sid: RoundRecord.from_json(data)
+                         for sid, data in (await self.store.load_round_records()).items()}
+                self.tracker.restore(saved)
 
             events = self.tracker.update(response, await self.store.host_ids())
 
             if not self._recovered:
                 self._recovered = True
-                await recovery.reconcile(self.store, self.publisher, self.tracker.active_ids)
+                await recovery.reconcile(self.store, self.publisher, self.tracker.active_ids, saved)
 
             await self.publisher.handle(events)
+            try:
+                await self.store.sync_round_records(
+                    {sid: record.to_json() for sid, record in self.tracker.records().items()})
+            except Exception:
+                log.exception("Could not save round records")
             await self._update_presence()
 
     async def _update_presence(self) -> None:
