@@ -216,3 +216,45 @@ def test_session_watched_again_after_host_list_change():
     tr = t.Tracker()
     assert tr.update(make_response(make_session([ALICE])), set()) == []
     assert kinds(tr.update(make_response(make_session([ALICE])), {"76561190000000001"})) == ["GameStarted"]
+
+
+# --- re-listed lobbies -------------------------------------------------------
+
+def test_relisted_game_takes_over_the_old_session():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE], session_id="Rebellion:OLD"))
+    events = poll(tr, make_session([SEV, ALICE, BOB], session_id="Rebellion:NEW", name="Host Sev"))
+    assert kinds(events) == ["SessionRelisted", "GameUpdated", "RosterChanged"]
+    assert events[0].old_id == "Rebellion:OLD" and events[0].snapshot.session_id == "Rebellion:NEW"
+    assert changes(events) == [[("Bob", "joined")]]
+    assert tr.active_ids == {"Rebellion:NEW"}
+    assert kinds(poll(tr, make_session([SEV, ALICE, BOB], session_id="Rebellion:NEW"))) == ["GameUpdated"]
+
+
+def test_relist_after_one_missed_poll():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV], session_id="Rebellion:OLD"))
+    assert poll(tr) == []
+    assert kinds(poll(tr, make_session([SEV], session_id="Rebellion:NEW"))) == ["SessionRelisted", "GameUpdated"]
+
+
+def test_relist_keeps_the_round_record():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV, ALICE], session_id="Rebellion:OLD", state="InGame"))
+    poll(tr, make_session([SEV], session_id="Rebellion:NEW", state="InGame"))
+    assert list(tr.records()) == ["Rebellion:NEW"]
+    assert len(tr.records()["Rebellion:NEW"].players) == 2
+
+
+def test_second_listing_while_the_first_is_up_is_its_own_game():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV], session_id="Rebellion:OLD"))
+    events = poll(tr, make_session([SEV], session_id="Rebellion:OLD"), make_session([SEV], session_id="Rebellion:NEW"))
+    assert kinds(events) == ["GameUpdated", "GameStarted"]
+
+
+def test_other_hosts_game_does_not_take_over():
+    tr = t.Tracker()
+    poll(tr, make_session([SEV], session_id="Rebellion:OLD"))
+    assert kinds(poll(tr, make_session([XOHM], session_id="Rebellion:NEW"))) == ["GameStarted"]
+    assert kinds(poll(tr, make_session([XOHM], session_id="Rebellion:NEW"))) == ["SessionEnded", "GameUpdated"]

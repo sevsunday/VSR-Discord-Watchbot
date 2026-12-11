@@ -10,7 +10,7 @@ import discord
 from watchbot import render
 from watchbot.store import Card, GuildSettings, Store
 from watchbot.tracker import (Event, GameStarted, GameUpdated, RosterChanged, RoundEnded, RoundRecord,
-                              RoundStarted, SessionEnded, Snapshot)
+                              RoundStarted, SessionEnded, SessionRelisted, Snapshot)
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +45,11 @@ class Publisher:
                 await self._for_each_guild(lambda s: self._post(snapshot, s, ping=False, new_round=True))
             case RosterChanged(changes=changes):
                 await self._for_each_guild(lambda s: self._roster(snapshot, s, changes))
+            case SessionRelisted(old_id=old_id):
+                moved = await self.store.move_cards(old_id, snapshot.session_id)
+                for key in [k for k in self._rounds if k[0] == old_id]:
+                    self._rounds[(snapshot.session_id, key[1])] = self._rounds.pop(key)
+                log.info("Game %s re-listed as %s, moved %d card(s)", old_id, snapshot.session_id, moved)
             case SessionEnded(record=record):
                 await self._end_all(snapshot, "Session Ended", record)
                 for key in [k for k in self._rounds if k[0] == snapshot.session_id]:

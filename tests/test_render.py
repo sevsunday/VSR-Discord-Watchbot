@@ -164,3 +164,11 @@ def test_games_list_marks_watched_games():
     assert embed.title == "2 BZ2 games right now"
     assert "**vsr** ⭐" in embed.description and "**other** ·" in embed.description
     assert render.games_list_embed({"Sessions": []}, set()).title == "No BZ2 games right now"
+
+
+def test_map_with_null_name_still_renders():
+    # Live data 2026-12-11: custom maps such as vsrhazy come back with "Name": null.
+    session = make_session([SEV], state="InGame")
+    session["Level"] = {"MapFile": "vsrhazy.bzn", "GameMode": {"ID": "STRAT"}, "Name": None, "Description": None}
+    embed = render.game_embed(snap(session))
+    assert any("vsrhazy" in field.value for field in embed.fields)

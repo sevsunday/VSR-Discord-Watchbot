@@ -145,3 +145,20 @@ async def test_orphan_card_is_marked_ended_from_its_embed(env):
     assert card_messages(feed)[0].embeds[0].title == "❌ Session Ended · vsr"
     assert render.session_id_from_embed(card_messages(feed)[0].embeds[0]) == "Rebellion:G1"
     assert await store.all_cards() == []
+
+
+async def test_relisted_game_keeps_its_card_and_thread(env):
+    store, world, feed, poll, _ = env
+    await poll(make_session([SEV], session_id="Rebellion:OLD"))
+    (card_message,) = card_messages(feed)
+    await poll(make_session([SEV, ALICE], session_id="Rebellion:NEW", name="Host Sev"))
+    assert card_messages(feed) == [card_message]
+    assert world.edits[-1][1]["embed"].title == "🔵 Host Sev"
+    assert await store.get_card("Rebellion:OLD", 1) is None
+    card = await store.get_card("Rebellion:NEW", 1)
+    assert card.message_id == card_message.id
+    thread = world.channels[card_message.id]
+    assert "[Alice]" in list(thread.messages.values())[-1].content
+    await poll(make_session([SEV, ALICE], session_id="Rebellion:NEW"))
+    await poll(make_session([SEV, ALICE], session_id="Rebellion:NEW"))
+    assert not card_message.embeds[0].title.startswith("❌")
