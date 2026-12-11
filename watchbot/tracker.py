@@ -106,7 +106,18 @@ class SessionEnded:
     record: RoundRecord | None = None  # everyone who played the last round
 
 
-Event = GameStarted | RoundEnded | RoundStarted | GameUpdated | RosterChanged | SessionEnded
+@dataclass
+class SessionRelisted:
+    """The host restarted the lobby, so the same game came back under a new session ID.
+
+    The session ID comes from the host's network address, so a restarted lobby
+    gets a new one. Move the old ID's cards to the new ID instead of ending them.
+    """
+    snapshot: Snapshot  # the new listing
+    old_id: str
+
+
+Event = GameStarted | RoundEnded | RoundStarted | GameUpdated | RosterChanged | SessionEnded | SessionRelisted
 
 
 @dataclass
@@ -163,7 +174,7 @@ class Tracker:
         self.known_mods = {**self.known_mods, **(response.get("Mods") or {})}
         sessions = [s for s in response.get("Sessions") or [] if s.get("ID")]
         present = {s["ID"] for s in sessions}
-        events: list[Event] = []
+        events: list[Event] = self._adopt_relisted(sessions, present, response, hosts)
 
         for session_id in list(self._tracked):
             tracked = self._tracked[session_id]
@@ -177,6 +188,32 @@ class Tracker:
 
         for session in sessions:
             events.extend(self._process(session, response, hosts))
+        return events
+
+    def _adopt_relisted(self, sessions: list[Session], present: set[str], response: ApiResponse,
+                        hosts: set[str]) -> list[Event]:
+        """Hand a tracked session that dropped off the list to the same host's new watched session.
+
+        Runs before the grace-period check, so the old card is moved, not ended. If
+        both listings are up at once they stay separate games with their own cards.
+        """
+        gone = {sid: t for sid, t in self._tracked.items() if sid not in present}
+        events: list[Event] = []
+        for session in sessions:
+            new_id = session["ID"]
+            if not gone or new_id in self._tracked or not is_watched(session, hosts):
+                continue
+            host = api.host_steam_id(session)
+            old_id = next((sid for sid, t in gone.items() if host and api.host_steam_id(t.snapshot.session) == host),
+                          None)
+            if old_id is None:
+                continue
+            tracked = gone.pop(old_id)
+            del self._tracked[old_id]
+            tracked.missed = 0
+            self._tracked[new_id] = tracked
+            events.append(SessionRelisted(Snapshot(session=session, response=response, mods=dict(self.known_mods)),
+                                          old_id))
         return events
 
     def _process(self, session: Session, response: ApiResponse, hosts: set[str]) -> list[Event]:

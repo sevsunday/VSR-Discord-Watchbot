@@ -188,6 +188,14 @@ class Store:
         )
         await self._db.commit()
 
+    async def move_cards(self, old_id: str, new_id: str) -> int:
+        """Re-key every card of a session that came back under a new ID. Returns how many moved."""
+        await self._db.execute("DELETE FROM cards WHERE session_id = ? AND guild_id IN "
+                               "(SELECT guild_id FROM cards WHERE session_id = ?)", (new_id, old_id))
+        cursor = await self._db.execute("UPDATE cards SET session_id = ? WHERE session_id = ?", (new_id, old_id))
+        await self._db.commit()
+        return cursor.rowcount
+
     async def delete_card(self, session_id: str, guild_id: int) -> None:
         await self._db.execute("DELETE FROM cards WHERE session_id = ? AND guild_id = ?", (session_id, guild_id))
         await self._db.commit()
